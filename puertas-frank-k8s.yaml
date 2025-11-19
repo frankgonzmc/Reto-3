@@ -1,0 +1,110 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: puertas-frank
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: puertas-frank-configmap
+  namespace: puertas-frank
+data:
+  registro.log: |
+    Un texto de prueba lorem Ipsum
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: puertas-frank-secret
+  namespace: puertas-frank
+type: Opaque
+stringData:
+  apellido_paterno: Puertas
+  apellido_materno: Frank
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: puertas-frank-deployment
+  namespace: puertas-frank
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: scale-flask
+  template:
+    metadata:
+      labels:
+        app: scale-flask
+    spec:
+      containers:
+        - name: flask-app
+          image: frankgonzamc/scale-flask-mod_latest:latest
+          ports:
+            - containerPort: 5000
+
+          volumeMounts:
+            - name: log-volume
+              mountPath: /app/registro.log
+              subPath: registro.log
+
+          env:
+            - name: APELLIDO_PATERNO
+              valueFrom:
+                secretKeyRef:
+                  name: puertas-frank-secret
+                  key: apellido_paterno
+
+            - name: APELLIDO_MATERNO
+              valueFrom:
+                secretKeyRef:
+                  name: puertas-frank-secret
+                  key: apellido_materno
+
+      volumes:
+        - name: log-volume
+          configMap:
+            name: puertas-frank-configmap
+            items:
+              - key: registro.log
+                path: registro.log
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: puertas-frank-service
+  namespace: puertas-frank
+spec:
+  type: LoadBalancer
+  selector:
+    app: scale-flask
+  ports:
+    - name: http
+      port: 80
+      targetPort: 5000
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: puertas-frank-cronjob
+  namespace: puertas-frank
+spec:
+  schedule: "*/4 * * * *"  # Cada 4 minutos
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: curl-job
+              image: curlimages/curl:latest
+              args:
+                - /bin/sh
+                - -c
+                - >
+                  curl http://puertas-frank-service.puertas-frank.svc.cluster.local
+          restartPolicy: OnFailure
